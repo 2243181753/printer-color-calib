@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-struct Device: Codable,Identifiable {let id,name,kind:String; var uri:String?}
+struct Device: Codable,Identifiable {let id,name,kind:String; var uri:String?; var model:String?}
 struct Snapshot: Codable {var devices:[Device]; var queues:[Device]}
 struct Problem: LocalizedError {var errorDescription:String?; init(_ s:String){errorDescription=s}}
 func backend(_ mode:String,_ args:[String:Any]) throws -> String {
@@ -46,7 +46,7 @@ struct Panel:View {
  @State var snapshot=Snapshot(devices:[],queues:[])
  @State var tab=0
  @State var manual=false; @State var loading=false
- @State var selected=""; @State var ip=""; @State var name="佳能日常校色"
+ @State var selected=""; @State var ip=""; @State var name="日常校色"
  @State var red="--"; @State var green="--"; @State var blue="--"; @State var calibrated=false
  @State var pending:Device?
  @State var error=""; @State var notice=""
@@ -64,7 +64,7 @@ struct Panel:View {
   return "\(title) \(i)"
  }
  var payload:[String:Any] {get throws {
-  if !manual && device == nil {throw Problem("请选择已安装的 TR4600 系列打印机，或切换到手动输入 IP。")}
+  if !manual && device == nil {throw Problem("请选择一台已安装的打印机（需支持 AirPrint），或切换到手动输入 IP。")}
   if manual {
    let a=ip.split(separator:".",omittingEmptySubsequences:false).compactMap{UInt8($0)}
    guard a.count==4,a.map({String($0)}).joined(separator:".")==ip,(a[0]==10 || (a[0]==192 && a[1]==168) || (a[0]==172 && (16...31).contains(a[1]))) else {throw Problem("请输入打印机的局域网 IPv4 地址，例如 192.168.1.20。")}
@@ -122,7 +122,7 @@ struct Panel:View {
    if wizAdd==0 {
     connPick
    } else if wizAdd==1 {
-    TextField("例如  佳能 A4 校色版",text:$name).frame(maxWidth:420)
+    TextField("例如  日常校色",text:$name).frame(maxWidth:420)
    } else {
     HStack(spacing:12){
      Image(systemName:"printer.fill").font(.system(size:16)).foregroundStyle(.white).frame(width:34,height:34).background(accent,in:RoundedRectangle(cornerRadius:9))
@@ -294,7 +294,7 @@ struct Panel:View {
   VStack(spacing:0){
    HStack(spacing:14){
     Image(systemName:"printer.fill").font(.system(size:25)).foregroundStyle(.white).frame(width:48,height:48).background(accent,in:RoundedRectangle(cornerRadius:12))
-    VStack(alignment:.leading,spacing:3){Text("佳能校色打印机").font(.title2.bold());Text("PIXMA TR4650   /   TR4600 series").font(.callout).foregroundStyle(.secondary)}
+    VStack(alignment:.leading,spacing:3){Text("校色打印机").font(.title2.bold());Text(device?.model?.isEmpty == false ? device!.model! : "任意支持 AirPrint 的打印机").font(.callout).foregroundStyle(.secondary)}
     Spacer()
     Picker("",selection:$tab){Text("校准").tag(0);Text("添加虚拟打印机").tag(1);Text("管理与删除").tag(2)}.labelsHidden().pickerStyle(.segmented).frame(width:392)
    }.padding(24)
@@ -333,7 +333,7 @@ struct Panel:View {
  }
 }
 @main struct Manager:App {
- var body:some Scene {Window("佳能校色打印机",id:"main"){Panel()}.windowResizability(.contentSize)}
+ var body:some Scene {Window("校色打印机",id:"main"){Panel()}.windowResizability(.contentSize)}
 }
 
 // MARK: - 分步示意动画

@@ -1,6 +1,6 @@
 #!/usr/bin/python3 -I
 # -*- coding: utf-8 -*-
-"""calib.py —— 佳能校色面板的校准后端
+"""calib.py —— 通用打印机校色面板的校准后端（任意 AirPrint 打印 + eSCL 扫描的机器）
 
 流程：
   chart   → 打印未补偿的灰阶初始页
@@ -32,7 +32,8 @@ import urllib.request
 OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 from pathlib import Path
 
-BASE = Path.home() / 'Library/Application Support/CanonCalib'
+BASE = Path.home() / 'Library/Application Support/ColorCalib'
+LEGACY_BASE = Path.home() / 'Library/Application Support/CanonCalib'
 STATE = BASE / 'state.json'
 TMP = Path('/tmp/canon_calib')
 PT = 2.834645  # 1mm -> pt
@@ -44,10 +45,12 @@ LEVELS = [i * 15 for i in range(N_LEVELS)]  # 0,15,...,240 —— 避开纯白�
 
 # ---------- 状态 ----------
 def load_state():
-    try:
-        return json.loads(STATE.read_text())
-    except Exception:
-        return {}
+    for p in (STATE, LEGACY_BASE / 'state.json'):
+        try:
+            return json.loads(p.read_text())
+        except Exception:
+            continue
+    return {}
 
 
 def save_state(s):
@@ -167,9 +170,8 @@ def pick_queue():
         if not m:
             continue
         name, uri = m.groups()
-        if 'TR4650_Map_' in name or 'TR4650_Color' in name or 'CAL' in name:
-            continue
-        if 'Canon' not in name and 'TR46' not in name:
+        # 排除本工具自己建的校色队列，避免拿校色队列当校准来源
+        if name.startswith(('CALMAP_', 'TR4650_Map_', 'TR4650_Color', 'CAL')) or 'ColorCalib' in name:
             continue
         cands.append((0 if uri.startswith('dnssd') else 1, name, uri))
     if not cands:
@@ -178,9 +180,9 @@ def pick_queue():
     return cands[0][1], cands[0][2]
 
 
-def do_print(path, queue):
+def do_print(path, queue, media='iso_a4_210x297mm'):
     args = ['/usr/bin/lp', '-d', queue,
-            '-o', 'media=iso_a4_210x297mm',
+            '-o', 'media=' + media,
             '-o', 'print-scaling=none',
             '-o', 'MediaType=stationery',
             str(path)]
@@ -394,7 +396,7 @@ def action_chart(p):
     TMP.mkdir(parents=True, exist_ok=True)
     pdf = TMP / 'step1.pdf'
     build = sheet_initial(pdf)
-    jid = do_print(pdf, queue)
+    jid = do_print(pdf, queue, p.get('media') or 'iso_a4_210x297mm')
     st = load_state()
     st['queue'] = queue
     st['step'] = 1
@@ -461,7 +463,7 @@ def action_grid(p):
     TMP.mkdir(parents=True, exist_ok=True)
     pdf = TMP / 'step2.pdf'
     sheet_grid(pdf, base, channel, offsets)
-    jid = do_print(pdf, queue)
+    jid = do_print(pdf, queue, p.get('media') or 'iso_a4_210x297mm')
     st['grid'] = {'channel': channel, 'offsets': offsets}
     st['step'] = 3
     save_state(st)

@@ -1,14 +1,16 @@
 #!/usr/bin/python3 -I
-# Canon TR4650 校色队列管理工具。只管理本工具登记的本机队列。
+# 通用校色队列管理工具：任意支持 AirPrint（URF）打印的机器都能建校色队列。只管理本工具登记的本机队列。
 import base64, fcntl, hashlib, ipaddress, json, math, os, re, shutil, stat, subprocess, sys, uuid, zlib
 from pathlib import Path
-ROOT = Path('/Library/Printers/TR4650Mapped')
+ROOT = Path('/Library/Printers/ColorCalibMapped')
+LEGACY = Path('/Library/Printers/TR4650Mapped')
+OWNERS = ('ColorCalib-v3', 'TR4650Mapped-v1')
 PPDS = Path('/etc/cups/ppd')
 ADMIN = '/usr/sbin/lpadmin'
 STAT = '/usr/bin/lpstat'
 FILTER = '/usr/libexec/cups/filter/rastertourf'
 ENV = dict(PATH='/usr/bin:/bin:/usr/sbin:/sbin',HOME='/var/root',LANG='en_US.UTF-8',CUPS_SERVER='/private/var/run/cupsd')
-PAT = re.compile(r'TR4650_Map_[0-9a-f]{16}')
+PAT = re.compile(r'(?:CALMAP|TR4650_Map)_[0-9a-f]{16}')
 C_SOURCE = r"""#include <cups/raster.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -97,11 +99,33 @@ def check_ip(d):
     ip=ipaddress.IPv4Address(d['ip'])
     require(ip.is_private and not (ip.is_loopback or ip.is_multicast or ip.is_unspecified or ip.is_reserved),'请填写局域网打印机的 IPv4 地址。')
 def uri(d): return d['target'] if 'target' in d else 'ipp://'+d['ip']+'/ipp/print'
-def label(d): return d['title'] if d.get('v')==2 else 'Canon TR4650 校色 · '+d['title']+' ['+d['q'][-4:]+']'
-def directory(d): return ROOT/d['q']
+def label(d): return d['title']
+def directory(d):
+    new=ROOT/d['q']
+    if new.exists(): return new
+    old=LEGACY/d['q']
+    return old if old.exists() else new
 def binary(d): return directory(d)/'rgbmap'
 def marker(d): return b'*cupsFilter2: "application/vnd.cups-raster image/urf 0 '+os.fsencode(binary(d))+b'"'
 def digest(p): return hashlib.sha256(p.read_bytes()).hexdigest()
+
+def make_ppd(d):
+    """以源队列的 PPD 为模板：保留原机全部属性（纸张、分辨率、色彩选项），
+    只去掉原有的转换链与名称，挂上本工具的 raster→urf 补偿 filter。
+    找不到源 PPD 时退回内置模板（Canon 系列）。"""
+    raw=None
+    src=d.get('source')
+    if src and re.fullmatch(r'[a-zA-Z0-9_.-]+',src):
+        p=PPDS/(src+'.ppd')
+        if p.is_file(): raw=p.read_bytes()
+    if raw is None: raw=PPD
+    keep=[l for l in raw.splitlines()
+          if not l.startswith(b'*NickName:') and not l.startswith(b'*ShortNickName:')
+          and not l.startswith(b'*cupsFilter')]
+    body=b'\n'.join(keep)+b'\n'
+    if not body.startswith(b'*PPD-Adobe'):
+        body=b'*PPD-Adobe: "4.3"\n'+body
+    return body+b'*NickName: "'+d['q'].encode()+b'"\n'+marker(d)+b'\n'
 
 def build(d,folder):
     t=validate(d)
@@ -109,8 +133,7 @@ def build(d,folder):
     (folder/'rgbmap.c').write_text(src+C_SOURCE)
     run('/usr/bin/cc','-O2',folder/'rgbmap.c','-lcups','-o',folder/'rgbmap')
     (folder/'rgbmap').chmod(0o755)
-    ppd=PPD.replace(b'@@NAME@@',d['q'].encode()).replace(b'@@FILTER@@',marker(d))
-    (folder/'queue.ppd').write_bytes(ppd)
+    (folder/'queue.ppd').write_bytes(make_ppd(d))
 
 def trusted(p,isdir=False):
     s=p.lstat()
@@ -118,11 +141,11 @@ def trusted(p,isdir=False):
 
 def managed(q):
     require(PAT.fullmatch(q),'拒绝管理其他队列。')
-    folder=ROOT/q
+    folder=directory(dict(q=q))
     record=folder/'record.json'
-    require(trusted(ROOT,True) and trusted(folder,True) and trusted(record),'登记文件不可信。')
+    require(trusted(folder,True) and trusted(record),'登记文件不可信。')
     d=json.loads(record.read_text())
-    require(d['q']==q and d['owner']=='TR4650Mapped-v1','队列身份不符。')
+    require(d['q']==q and d['owner'] in OWNERS,'队列身份不符。')
     validate(d)
     ppd=PPDS/(q+'.ppd')
     require(trusted(binary(d)) and trusted(ppd) and digest(binary(d))==d['hash'],'过滤器或队列已变更。')
@@ -133,25 +156,26 @@ def managed(q):
     return d
 
 def eligible():
-    if not ROOT.exists(): return []
-    require(trusted(ROOT,True),'工具目录权限异常。')
     out=[]
-    for p in sorted(ROOT.iterdir()):
-        if PAT.fullmatch(p.name):
-            try: out.append(managed(p.name))
-            except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
-                continue
+    for root in (ROOT,LEGACY):
+        if not root.exists(): continue
+        require(trusted(root,True),'工具目录权限异常。')
+        for p in sorted(root.iterdir()):
+            if PAT.fullmatch(p.name) and p.name not in [a['q'] for a in out]:
+                try: out.append(managed(p.name))
+                except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError):
+                    continue
     return out
 
 def install(d):
     validate(d)
-    q=d['q']; folder=directory(d)
+    q=d['q']; folder=ROOT/q
     require(Path(FILTER).is_file(),'系统没有 rastertourf，未添加。')
     require(q.lower() not in run(STAT,'-v').lower() and not (PPDS/(q+'.ppd')).exists(),'同名队列已存在，未覆盖。')
     folder.mkdir(mode=0o755)
     try:
         build(d,folder)
-        d.update(owner='TR4650Mapped-v1',hash=digest(binary(d)))
+        d.update(owner=OWNERS[0],hash=digest(binary(d)))
         (folder/'record.json').write_text(json.dumps(d,ensure_ascii=False,indent=2))
     except Exception:
         shutil.rmtree(folder)
@@ -206,24 +230,27 @@ def devices():
         ppd=PPDS/(key+'.ppd')
         if not ppd.is_file() or not re.fullmatch(r'[a-zA-Z0-9_.-]+',key): continue
         raw=ppd.read_bytes()
-        if PAT.fullmatch(key) or b'/TR4650Color/' in raw or b'/TR4650Mapped/' in raw: continue
-        if b'*ModelName: "Canon TR4600 series"' not in raw: continue
+        if PAT.fullmatch(key) or b'/ColorCalibMapped/' in raw or b'/TR4650Mapped/' in raw or b'/TR4650Color/' in raw: continue
+        if b'image/urf' not in raw: continue   # 只接受 AirPrint(URF) 机：补偿 filter 内部转 urf，其它机型链不起来
         if scheme not in ('dnssd','ippusb','ipp','ipps') or '@' in target or any(s.isspace() for s in target): continue
         kind={'dnssd':'网络 · AirPrint','ippusb':'USB · AirPrint','ipp':'网络 · IPP','ipps':'网络 · IPPS'}[scheme]
-        result.append(dict(id=key,name=name,kind=kind,uri=target))
+        model=''
+        m=re.search(rb'^\*ModelName: "([^"]+)"',raw,re.M)
+        if m: model=m.group(1).decode('utf-8','replace')
+        result.append(dict(id=key,name=name,kind=kind,uri=target,model=model))
     return sorted(result,key=lambda x:('USB' in x['kind'],x['name']))
 
 def request(action,p):
     if action=='list':
         rows=eligible()
-        return dict(devices=devices(),queues=[dict(id=d['q'],name=label(d),kind=d.get('source') or d.get('ip','')) for d in rows])
+        return dict(devices=devices(),queues=[dict(id=d['q'],name=label(d),kind=d.get('source') or d.get('ip',''),
+                                                   target=d.get('target') or '',spec=d.get('spec')) for d in rows])
     if action=='add':
-        d=dict(q='TR4650_Map_'+uuid.uuid4().hex[:16],title=p['name'].strip(),spec=p['spec'],v=2)
+        d=dict(q='CALMAP_'+uuid.uuid4().hex[:16],title=p['name'].strip(),spec=p['spec'],v=3)
         if p.get('source'):
             require(any(a['id']==p['source'] and a['uri']==p['uri'] for a in devices()),'所选设备已变更，请刷新后重选。')
             d.update(source=p['source'],target=p['uri'])
         else: d['ip']=p['ip'].strip()
-        require(d["title"].casefold() not in ("canon tr4650 校色版","canon_tr4650_color"),"此名称保留给原来的校色打印机，请换一个名称。")
         require(d['title'] and d['title'].casefold() not in [a['name'].casefold() for a in devices()]+[label(a).casefold() for a in eligible()],'请换一个未使用的打印机名称。')
         validate(d)
         privileged('add',d)
