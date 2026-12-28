@@ -136,21 +136,24 @@ def chart_bin():
     raise RuntimeError("找不到 chartbin，请重新编译（build.sh 会生成）")
 
 
-def _run_chart(args):
-    subprocess.run([chart_bin()] + [str(x) for x in args], check=True)
+def _run_chart(args, printer=''):
+    env = dict(os.environ)
+    if printer:
+        env['CALIB_PRINTER'] = printer
+    subprocess.run([chart_bin()] + [str(x) for x in args], check=True, env=env)
 
 
-def sheet_initial(path):
+def sheet_initial(path, printer=''):
     """初始页：说明 + 17 档灰阶 + 7 个纯色块 + 放纸示意。"""
-    _run_chart(["initial", path])
+    _run_chart(["initial", path], printer)
     return Path(path).stat().st_size
 
 
-def sheet_grid(path, base, channel, offsets):
+def sheet_grid(path, base, channel, offsets, printer=''):
     """对比页：6 条横带，每条 17 档，只改 channel 通道。"""
     _run_chart(["grid", path, channel,
                 int(base.get('r', 0)), int(base.get('g', 0)), int(base.get('b', 0)),
-                ",".join("%d" % int(o) for o in offsets)])
+                ",".join("%d" % int(o) for o in offsets)], printer)
     return Path(path).stat().st_size
 
 
@@ -395,7 +398,7 @@ def action_chart(p):
         raise RuntimeError('找不到可用的原始打印机队列')
     TMP.mkdir(parents=True, exist_ok=True)
     pdf = TMP / 'step1.pdf'
-    build = sheet_initial(pdf)
+    build = sheet_initial(pdf, queue)
     jid = do_print(pdf, queue, p.get('media') or 'iso_a4_210x297mm')
     st = load_state()
     st['queue'] = queue
@@ -462,7 +465,7 @@ def action_grid(p):
     offsets = [-5.0, -3.0, -1.0, 1.0, 3.0, 5.0]
     TMP.mkdir(parents=True, exist_ok=True)
     pdf = TMP / 'step2.pdf'
-    sheet_grid(pdf, base, channel, offsets)
+    sheet_grid(pdf, base, channel, offsets, queue)
     jid = do_print(pdf, queue, p.get('media') or 'iso_a4_210x297mm')
     st['grid'] = {'channel': channel, 'offsets': offsets}
     st['step'] = 3

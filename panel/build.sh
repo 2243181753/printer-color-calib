@@ -14,8 +14,8 @@ cat > "$a/Info.plist" <<'PL'
 <key>CFBundleExecutable</key><string>ColorPanel</string>
 <key>CFBundleName</key><string>校色打印机</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>3.0</string>
-<key>CFBundleVersion</key><string>30</string>
+<key>CFBundleShortVersionString</key><string>3.1</string>
+<key>CFBundleVersion</key><string>31</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PL

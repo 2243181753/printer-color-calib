@@ -120,7 +120,8 @@ func initial(_ path: String) {
     cornerMark(ctx, 9, 289, 9)
 
     txt("COLOR CALIBRATION　校准测试页", 26, 283, 13, bold: true)
-    rtxt("Canon PIXMA TR4650 / TR4600 series", 195, 283, 7, gray: 0.45)
+    let pt = (ProcessInfo.processInfo.environment["CALIB_PRINTER"] ?? "").replacingOccurrences(of: "_", with: " ")
+    if !pt.isEmpty { rtxt(pt, 195, 283, 7, gray: 0.45) }
     hline(ctx, 15, 195, 276, 0.55, 0.35)
 
     let df = DateFormatter()
@@ -155,7 +156,7 @@ func initial(_ path: String) {
     }
 
     hline(ctx, 15, 195, 40, 0.55, 0.35)
-    txt("Canon Calibration Target · v1 · Page 1 of 2　初始页", 15, 33, 6, gray: 0.55)
+    txt("校准测试页 · v1 · 共 2 页　第 1 页：初始页", 15, 33, 6, gray: 0.55)
     rtxt("打印后不需任何处理，直接放入扫描仪", 195, 33, 6, gray: 0.55)
 
     finish(ctx)
@@ -168,7 +169,8 @@ func grid(_ path: String, channel: Int, base: [Double], offsets: [Double]) {
     let names = ["补红量", "补绿量", "补蓝量"]
 
     txt("COLOR CALIBRATION　对比页", 26, 283, 13, bold: true)
-    rtxt("Canon PIXMA TR4650 / TR4600 series", 195, 283, 7, gray: 0.45)
+    let pt2 = (ProcessInfo.processInfo.environment["CALIB_PRINTER"] ?? "").replacingOccurrences(of: "_", with: " ")
+    if !pt2.isEmpty { rtxt(pt2, 195, 283, 7, gray: 0.45) }
     hline(ctx, 15, 195, 276, 0.55, 0.35)
 
     let off = offsets.map { Int($0.rounded()) }
@@ -201,7 +203,7 @@ func grid(_ path: String, channel: Int, base: [Double], offsets: [Double]) {
     strokeBox(ctx, 17.4, bottom - 2, 176, top - bottom + 4, 0.8, 0.2)
 
     hline(ctx, 15, 195, 40, 0.55, 0.35)
-    txt("Canon Calibration Target · v1 · Page 2 of 2　对比页", 15, 27, 6, gray: 0.55)
+    txt("校准测试页 · v1 · 共 2 页　第 2 页：对比页", 15, 27, 6, gray: 0.55)
     rtxt("数值仅供参考，以肉眼为准", 195, 27, 6, gray: 0.55)
 
     finish(ctx)
